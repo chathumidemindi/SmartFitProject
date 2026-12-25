@@ -1,3 +1,15 @@
 # Environment files
 .env
+.env.*
+!.env.example
 backend/.env
+smart-fit/.env
+smart-fit/.env.*
+!smart-fit/.env.example
+
+# Dependencies and generated frontend output
+**/node_modules/
+backend/node_modules/
+smart-fit/node_modules/
+smart-fit/build/
+smart-fit/dist/
