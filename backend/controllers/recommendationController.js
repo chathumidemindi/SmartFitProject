@@ -19,7 +19,12 @@ const loadFallbackClothes = async () => {
  * POST /api/recommendations OR POST /api/recommendations/:userId
  * Generates gender-filtered clothing recommendations with scores and explanations
  */
-exports.getRecommendations = async (req, res, next) => {
+const noAuthenticationContext = async () => null;
+
+exports.createGetRecommendationsHandler = ({
+  getAuthenticatedUser = noAuthenticationContext,
+  userModel = User
+} = {}) => async (req, res, next) => {
   try {
     const userId = req.params.userId || req.body.userId;
     const {
@@ -39,29 +44,39 @@ exports.getRecommendations = async (req, res, next) => {
     const userSkinTone = nestedUser?.skinTone || inlineSkinTone;
     const category = nestedClothing?.category || rawCategory;
 
+    const isGuestRequest = !userId || userId === 'guest' || userId === 'demo';
     let userProfile = inlineBodyProfile ? { ...inlineBodyProfile } : null;
 
-    // Fetch user profile from DB if valid userId provided
-    if (userId && userId !== 'guest' && userId !== 'demo') {
-      let user = null;
-      if (userId.match(/^[0-9a-fA-F]{24}$/)) {
-        user = await User.findById(userId);
-      } else {
-        user = await User.findOne({ email: userId.toLowerCase().trim() });
+    // A non-guest identifier is only a requested resource. The trusted
+    // authentication dependency must authorize it before any database read.
+    if (!isGuestRequest) {
+      const authenticatedUser = await getAuthenticatedUser(req);
+      if (!authenticatedUser || !authenticatedUser.userId) {
+        res.status(401).json({
+          success: false,
+          message: 'Authentication integration is required to use a stored profile.',
+          data: null
+        });
+        return;
+      }
+      if (String(authenticatedUser.userId) !== String(userId)) {
+        res.status(403).json({ success: false, message: 'You may only use your own profile.', data: null });
+        return;
       }
 
-      if (user && user.bodyProfile) {
-        userProfile = { ...user.bodyProfile.toObject() };
+      const user = await userModel.findById(authenticatedUser.userId);
+      if (!user || !user.bodyProfile) {
+        res.status(404).json({ success: false, message: 'Stored user profile not found.', data: null });
+        return;
       }
-    }
-
-    // Build or override userProfile with payload values
-    if (!userProfile) {
-      userProfile = {
-        genderPreference: userGender || 'female',
-        bodyType: userBodyType || ((userGender === 'male' || userGender === 'men') ? 'trapezoid' : 'hourglass'),
-        skinTone: userSkinTone || 'medium'
-      };
+      userProfile = { ...user.bodyProfile.toObject() };
+    } else if (!userProfile) {
+      res.status(400).json({
+        success: false,
+        message: 'Guest recommendations require explicitly supplied inline profile data.',
+        data: null
+      });
+      return;
     }
 
     if (userGender) {
@@ -111,3 +126,5 @@ exports.getRecommendations = async (req, res, next) => {
     next(error);
   }
 };
+
+exports.getRecommendations = exports.createGetRecommendationsHandler();

@@ -1,20 +1,36 @@
 const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
 const Order = require('../models/Order');
+const Clothes = require('../models/Clothes');
+const {
+  normalizeOrderQuantity,
+  reduceStockForProduct
+} = require('../services/stockService');
 
 // TASK 2: Create order in MongoDB, then create Stripe Checkout Session
 exports.createCheckoutSession = async (req, res) => {
   try {
     const { products, customer } = req.body;
 
-    if (!products || products.length === 0) {
+    if (!Array.isArray(products) || products.length === 0) {
       return res.status(400).json({
         success: false,
         message: "No products found"
       });
     }
 
+    // Validate and normalize before creating the order or contacting Stripe.
+    let normalizedProducts;
+    try {
+      normalizedProducts = products.map((product) => ({
+        ...product,
+        quantity: normalizeOrderQuantity(product)
+      }));
+    } catch (error) {
+      return res.status(400).json({ success: false, message: error.message });
+    }
+
     // Calculate totals
-    const subtotal = products.reduce((sum, p) => sum + (p.price * (p.quantity || 1)), 0);
+    const subtotal = normalizedProducts.reduce((sum, p) => sum + (p.price * p.quantity), 0);
     const deliveryFee = 450;
     const totalAmount = subtotal + deliveryFee;
 
@@ -25,13 +41,13 @@ exports.createCheckoutSession = async (req, res) => {
       phone: customer?.phone || '',
       shippingAddress: customer?.address || '',
       city: customer?.city || '',
-      products: products.map(p => ({
+      products: normalizedProducts.map(p => ({
         productId: p.id || p._id || '',
         name: p.name,
         image: p.image || '',
         size: p.size || '',
         color: p.color || '',
-        quantity: p.quantity || 1,
+        quantity: p.quantity,
         price: p.price
       })),
       subtotal,
@@ -43,7 +59,7 @@ exports.createCheckoutSession = async (req, res) => {
     });
 
     // Build Stripe line items
-    const lineItems = products.map((product) => ({
+    const lineItems = normalizedProducts.map((product) => ({
       price_data: {
         currency: "lkr",
         product_data: {
@@ -51,7 +67,7 @@ exports.createCheckoutSession = async (req, res) => {
         },
         unit_amount: Math.round(product.price * 100),
       },
-      quantity: product.quantity || 1,
+      quantity: product.quantity,
     }));
 
     // Add delivery fee as a line item
@@ -122,12 +138,15 @@ exports.stripeWebhook = async (req, res) => {
 
     if (orderId) {
       try {
-        await Order.findByIdAndUpdate(orderId, {
-          paymentStatus: 'paid',
-          orderStatus: 'confirmed',
-          stripeSessionId: session.id
-        });
-        console.log(`[Webhook] Order ${orderId} marked as paid and confirmed`);
+        const order = await Order.findById(orderId);
+        if (order && order.paymentStatus !== 'paid') {
+          order.paymentStatus = 'paid';
+          order.orderStatus = 'confirmed';
+          order.stripeSessionId = session.id;
+          await order.save();
+          await reduceStockForOrder(order);
+          console.log(`[Webhook] Order ${orderId} marked as paid and confirmed`);
+        }
       } catch (err) {
         console.error(`[Webhook] Failed to update order ${orderId}:`, err.message);
       }
@@ -155,6 +174,7 @@ exports.verifySession = async (req, res) => {
         order.paymentStatus = 'paid';
         order.orderStatus = 'confirmed';
         await order.save();
+        await reduceStockForOrder(order);
         console.log(`[VerifySession] Order ${order._id} confirmed via session verification`);
       }
 
@@ -173,5 +193,24 @@ exports.verifySession = async (req, res) => {
   } catch (error) {
     console.error('[VerifySession] Error:', error.message);
     res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+const reduceStockForOrder = async (order) => {
+  for (const item of order.products) {
+    if (!item.productId || !item.size) continue;
+
+    let product = null;
+    if (item.productId.match(/^[0-9a-fA-F]{24}$/)) {
+      product = await Clothes.findById(item.productId);
+    }
+    if (!product) product = await Clothes.findOne({ id: item.productId });
+    if (!product) continue;
+
+    reduceStockForProduct(product, item);
+    if (product.colorSizeStock && typeof product.colorSizeStock === 'object') {
+      product.markModified('colorSizeStock');
+    }
+    await product.save();
   }
 };
