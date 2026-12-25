@@ -89,7 +89,7 @@ exports.createClothing = async (req, res, next) => {
       category: data.category || 'tops',
       subcategory: data.subcategory || '',
       description: data.description || '',
-      price: Number(data.price) || 0,
+      price: Math.round(Number(data.price)) || 0,
       colors: data.colors || (data.color ? [data.color] : []),
       color: (data.colors && data.colors.length > 0) ? data.colors[0] : (data.color || ''),
       availableSizes: data.availableSizes || ['S', 'M', 'L', 'XL'],
@@ -160,7 +160,7 @@ exports.updateClothing = async (req, res, next) => {
     if (data.category !== undefined) updates.category = data.category;
     if (data.subcategory !== undefined) updates.subcategory = data.subcategory;
     if (data.description !== undefined) updates.description = data.description;
-    if (data.price !== undefined) updates.price = Number(data.price);
+    if (data.price !== undefined) updates.price = Math.round(Number(data.price));
     
     // Arrays and backward compatible mapping
     if (data.colors !== undefined) {
@@ -300,17 +300,23 @@ exports.deleteClothing = async (req, res, next) => {
  * POST /api/clothes/:id/try-on
  * Virtual Try-On evaluation endpoint using saved user body profile
  */
-exports.tryOnGarment = async (req, res, next) => {
+const noAuthenticationContext = async () => null;
+
+exports.createTryOnGarmentHandler = ({
+  getAuthenticatedUser = noAuthenticationContext,
+  userModel = User,
+  clothesModel = Clothes
+} = {}) => async (req, res, next) => {
   try {
     const { id } = req.params;
     const { userId, bodyProfile: inlineProfile, size } = req.body;
 
     let garment = null;
     if (id.match(/^[0-9a-fA-F]{24}$/)) {
-      garment = await Clothes.findById(id).lean();
+      garment = await clothesModel.findById(id).lean();
     }
     if (!garment) {
-      garment = await Clothes.findOne({ id }).lean();
+      garment = await clothesModel.findOne({ id }).lean();
     }
 
     if (!garment || garment.status === 'inactive') {
@@ -318,17 +324,36 @@ exports.tryOnGarment = async (req, res, next) => {
       return;
     }
 
+    const isGuestRequest = !userId || userId === 'guest' || userId === 'demo';
     let userProfile = inlineProfile;
-    if (userId) {
-      let user = null;
-      if (userId.match(/^[0-9a-fA-F]{24}$/)) {
-        user = await User.findById(userId);
-      } else {
-        user = await User.findOne({ email: userId });
+    if (!isGuestRequest) {
+      const authenticatedUser = await getAuthenticatedUser(req);
+      if (!authenticatedUser || !authenticatedUser.userId) {
+        res.status(401).json({
+          success: false,
+          message: 'Authentication integration is required to use a stored profile.',
+          data: null
+        });
+        return;
       }
-      if (user && user.bodyProfile) {
-        userProfile = user.bodyProfile;
+      if (String(authenticatedUser.userId) !== String(userId)) {
+        res.status(403).json({ success: false, message: 'You may only use your own profile.', data: null });
+        return;
       }
+
+      const user = await userModel.findById(authenticatedUser.userId);
+      if (!user || !user.bodyProfile) {
+        res.status(404).json({ success: false, message: 'Stored user profile not found.', data: null });
+        return;
+      }
+      userProfile = user.bodyProfile;
+    } else if (!userProfile) {
+      res.status(400).json({
+        success: false,
+        message: 'Guest try-on requires explicitly supplied inline profile data.',
+        data: null
+      });
+      return;
     }
 
     if (!userProfile) {
@@ -351,3 +376,5 @@ exports.tryOnGarment = async (req, res, next) => {
     next(error);
   }
 };
+
+exports.tryOnGarment = exports.createTryOnGarmentHandler();

@@ -85,16 +85,20 @@ export const saveBodyProfile = (profileData) => {
 };
 
 /**
- * Get saved user profile by ID or email
+ * Get saved user profile by authenticated user ID.
+ * The backend still requires its route parameter for compatibility, but it
+ * verifies that it matches the trusted authenticated identity.
  * GET /api/users/profile/:id
  */
-export const getUserProfile = (userIdOrEmail) => {
-  console.log('[getUserProfile] Fetching profile for:', userIdOrEmail);
-  return fetchJson(`/users/profile/${encodeURIComponent(userIdOrEmail)}`);
+export const getUserProfile = (userId) => {
+  console.log('[getUserProfile] Fetching profile for authenticated user ID');
+  return fetchJson(`/users/profile/${encodeURIComponent(userId)}`);
 };
 
 /**
- * Fetch personalized recommendations from backend recommendation engine
+ * Fetch personalized recommendations from backend recommendation engine.
+ * A stored profile requires a trusted authenticated user ID; guest requests
+ * use the inline body-profile payload.
  * POST /api/recommendations/:userId
  */
 export const getRecommendations = (userId = 'guest', payload = {}) => {

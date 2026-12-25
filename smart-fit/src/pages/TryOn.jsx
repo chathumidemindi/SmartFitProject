@@ -334,7 +334,9 @@ const TryOnPage = () => {
 			}
 		};
 
-		const userId = savedProfile?.email || 'guest';
+		// Do not use email as profile authority. Use an authenticated ID when
+		// available; otherwise recommendations use the inline profile payload.
+		const userId = savedProfile?._id || 'guest';
 
 		getBackendRecommendations(userId, payload)
 			.then((res) => {

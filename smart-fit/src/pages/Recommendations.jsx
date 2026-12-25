@@ -33,7 +33,9 @@ const RecommendationsPage = () => {
       setLoading(true);
       setError(null);
       try {
-        const userId = savedProfile?.email || user?.email || 'guest';
+        // A stored profile may only be selected by a trusted authenticated ID.
+        // Until authentication supplies one, use the inline guest profile.
+        const userId = user?._id || savedProfile?._id || 'guest';
         const payload = {
           bodyType: cleanBodyType.toLowerCase(),
           skinTone: (typeof profile.skinTone === 'string' ? profile.skinTone.toLowerCase() : 'medium'),

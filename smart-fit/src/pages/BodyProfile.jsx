@@ -227,10 +227,7 @@ const BodyProfilePage = () => {
 
       const payload = {
         name: name || 'SmartFit User',
-        email: email || 'user@smartfit.com',
-        gender,
         bodyProfile: {
-          gender,
           genderPreference: gender,
           measurements: {
             height: Number(measurements.height) || 0,
@@ -242,8 +239,6 @@ const BodyProfilePage = () => {
             hip: Number(measurements.hip) || 0
           },
           bodyType: cleanBodyType,
-          calculatedBodyType: analyzedResult?.method !== 'manual' && analyzedResult?.bodyType ? analyzedResult.bodyType.toLowerCase().replace(/\s+/g, '') : null,
-          selectedBodyType: knowsBodyType ? manualBodyType.toLowerCase().replace(/\s+/g, '') : null,
           confidence: currentConfidence || 100,
           skinTone: cleanSkinTone
         }
@@ -253,10 +248,16 @@ const BodyProfilePage = () => {
       if (res.success) {
         updateBodyProfile({
           name: payload.name,
-          email: payload.email,
+          email: email || 'user@smartfit.com',
           gender,
           bodyProfile: {
             ...payload.bodyProfile,
+            // UI-only values remain local; the backend accepts only the
+            // persisted profile fields above.
+            calculatedBodyType: analyzedResult?.method !== 'manual' && analyzedResult?.bodyType
+              ? analyzedResult.bodyType.toLowerCase().replace(/\s+/g, '')
+              : null,
+            selectedBodyType: knowsBodyType ? manualBodyType.toLowerCase().replace(/\s+/g, '') : null,
             formattedBodyType: currentBodyType
           }
         });
