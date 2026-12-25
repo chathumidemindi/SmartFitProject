@@ -114,6 +114,10 @@ const clothesSchema = new mongoose.Schema({
     type: String,
     default: ''
   },
+  colorSizeStock: {
+    type: mongoose.Schema.Types.Mixed,
+    default: {}
+  },
   stock: {
     type: Number,
     default: 0,

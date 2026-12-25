@@ -2,6 +2,7 @@ const Clothes = require('../models/Clothes');
 const User = require('../models/User');
 const { evaluateVirtualTryOn } = require('../services/tryOnService');
 const { inferBodyTypes, inferSkinTones } = require('../services/garmentRuleEngine');
+const { computeTotalStock } = require('../services/stockService');
 
 exports.listClothes = async (req, res, next) => {
   try {
@@ -79,6 +80,9 @@ exports.createClothing = async (req, res, next) => {
     const rawGender = (data.gender || 'unisex').toLowerCase().trim();
     const finalGender = (rawGender === 'men' || rawGender === 'male') ? 'men' : (rawGender === 'women' || rawGender === 'female') ? 'women' : 'unisex';
 
+    const colorSizeStock = data.colorSizeStock || {};
+    const calculatedStock = computeTotalStock(colorSizeStock);
+
     const payload = {
       id: data.id || `item-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       name: data.name || '',
@@ -92,7 +96,8 @@ exports.createClothing = async (req, res, next) => {
       images: data.images || (data.image ? [data.image] : []),
       image: (data.images && data.images.length > 0) ? data.images[0] : (data.image || ''),
       styleTags: data.styleTags || [],
-      stock: Number(data.stock) || 0,
+      colorSizeStock,
+      stock: calculatedStock > 0 ? calculatedStock : Math.round(Number(data.stock) || 0),
       gender: finalGender,
       status: data.status || 'active',
       // New garment attributes
@@ -177,7 +182,12 @@ exports.updateClothing = async (req, res, next) => {
     }
 
     if (data.styleTags !== undefined) updates.styleTags = data.styleTags;
-    if (data.stock !== undefined) updates.stock = Number(data.stock);
+    if (data.colorSizeStock !== undefined) {
+      updates.colorSizeStock = data.colorSizeStock;
+      updates.stock = computeTotalStock(data.colorSizeStock);
+    } else if (data.stock !== undefined) {
+      updates.stock = Math.round(Number(data.stock));
+    }
     if (data.status !== undefined) updates.status = data.status;
     
     if (data.gender !== undefined) {
